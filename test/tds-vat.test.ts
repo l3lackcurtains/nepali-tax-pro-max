@@ -47,6 +47,37 @@ describe("calculateSalaryTDS", () => {
     expect(r.annualTax).toBe(85_000);
     expect(r.monthlyTds).toBeCloseTo(7083.33, 2);
   });
+
+  it("accepts a pre-computed deductions number", () => {
+    const r = calculateSalaryTDS({
+      annualIncome: 1_000_000,
+      deductions: 100_000,
+    });
+    // Now taxing 900k: 5k + 20k + 40k = 65k
+    expect(r.annualTax).toBe(65_000);
+  });
+
+  it("accepts a SalaryDeductions block and applies caps", () => {
+    const r = calculateSalaryTDS({
+      annualIncome: 1_000_000,
+      deductions: { lifeInsurance: 100_000 }, // capped at 40k
+    });
+    // taxing 960k: 5k + 20k + 52k (20% × 260k) = 77k
+    expect(r.annualTax).toBe(77_000);
+  });
+
+  it("SalaryDeductions block respects SSF retirement cap", () => {
+    const r = calculateSalaryTDS({
+      annualIncome: 2_000_000,
+      profile: { isSSFMember: true },
+      deductions: { retirement: 600_000 }, // capped at 500k for SSF
+    });
+    const noDed = calculateSalaryTDS({
+      annualIncome: 2_000_000,
+      profile: { isSSFMember: true },
+    });
+    expect(r.annualTax).toBeLessThan(noDed.annualTax);
+  });
 });
 
 describe("getTDSRate", () => {

@@ -11,6 +11,15 @@ export function r2(n: number): number {
   return sign * Math.round(Math.abs(n) * 100) / 100;
 }
 
+/** Round to 4 decimal places, half-up. Used for rates / ratios. */
+export function r4(n: number): number {
+  if (!Number.isFinite(n)) {
+    throw new RangeError(`r4: non-finite ${n}`);
+  }
+  const sign = n < 0 ? -1 : 1;
+  return sign * Math.round(Math.abs(n) * 10000) / 10000;
+}
+
 /** Ensure a value is a finite non-negative number. */
 export function ensureNonNegative(n: number, fnName: string): number {
   if (typeof n !== "number" || !Number.isFinite(n)) {

@@ -20,7 +20,7 @@ import type {
   TaxProfile,
   TaxSlab,
 } from "./types.js";
-import { ensureNonNegative, r2 } from "./util.js";
+import { ensureNonNegative, r2, r4 } from "./util.js";
 
 const REMOTE_AREA_DEDUCTIONS: Record<NonNullable<TaxProfile["remoteArea"]>, number> = {
   A: 50_000,
@@ -109,7 +109,7 @@ export function calculateIncomeTax(options: IncomeTaxOptions): IncomeTaxResult {
       grossIncome: income,
       taxableIncome: r2(Math.max(0, income - deductions)),
       tax,
-      effectiveRate: income > 0 ? r2(tax / income) : 0,
+      effectiveRate: income > 0 ? r4(tax / income) : 0,
       perBracket: [],
       notes,
     };
@@ -154,7 +154,7 @@ export function calculateIncomeTax(options: IncomeTaxOptions): IncomeTaxResult {
     grossIncome: income,
     taxableIncome: r2(taxable),
     tax,
-    effectiveRate: income > 0 ? r2(tax / income) : 0,
+    effectiveRate: income > 0 ? r4(tax / income) : 0,
     perBracket,
     notes,
   };

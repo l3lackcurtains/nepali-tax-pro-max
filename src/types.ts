@@ -53,6 +53,7 @@ export type CapitalGainsAsset =
   | "shares-listed-individual-short"
   | "shares-listed-individual-long"
   | "shares-listed-entity"
+  | "shares-listed-promoter"
   | "shares-unlisted-individual"
   | "shares-unlisted-entity"
   | "land-individual-short"
@@ -104,7 +105,10 @@ export interface TaxProfile {
   readonly isSSFMember?: boolean;
   /** Disabled person — gets +50% on basic exemption. */
   readonly isDisabled?: boolean;
-  /** Female with employment-only income — 10% rebate on tax. */
+  /**
+   * Female with employment-only income — 10% rebate on tax.
+   * Applies to `status: "single"` only (couples claim deduction differently).
+   */
   readonly isWomanRebate?: boolean;
   /** Pensioner — gets +25% on basic exemption. */
   readonly isPensioner?: boolean;
@@ -120,6 +124,7 @@ export interface IncomeTaxResult {
   readonly grossIncome: number;
   readonly taxableIncome: number;
   readonly tax: number;
+  /** Effective rate as a fraction (4 decimal places, e.g. `0.0669` = 6.69%). */
   readonly effectiveRate: number;
   readonly perBracket: ReadonlyArray<{
     readonly bracket: TaxSlab;

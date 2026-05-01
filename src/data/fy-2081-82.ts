@@ -72,6 +72,7 @@ export const RATES_FY_2081_82: RatesSnapshot = {
     "shares-listed-individual-short": 0.075,
     "shares-listed-individual-long": 0.05,
     "shares-listed-entity": 0.10,
+    "shares-listed-promoter": 0.10,
     "shares-unlisted-individual": 0.10,
     "shares-unlisted-entity": 0.15,
     "land-individual-short": 0.075,

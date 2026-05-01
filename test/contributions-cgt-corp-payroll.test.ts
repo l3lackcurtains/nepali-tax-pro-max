@@ -107,6 +107,35 @@ describe("Capital gains", () => {
   it("getCapitalGainsRate by canonical key", () => {
     expect(getCapitalGainsRate("land-entity")).toBe(0.015);
   });
+
+  it("listed promoter shares = 10% flat (any holding)", () => {
+    const short = calculateCapitalGains({
+      gain: 100_000,
+      asset: "shares-listed-promoter",
+      ownerType: "individual",
+      holdingDays: 100,
+    });
+    const long = calculateCapitalGains({
+      gain: 100_000,
+      asset: "shares-listed-promoter",
+      ownerType: "individual",
+      holdingDays: 1000,
+    });
+    expect(short.rate).toBe(0.10);
+    expect(short.tax).toBe(10_000);
+    expect(long.rate).toBe(0.10);
+  });
+
+  it("bonus share workflow (cost basis = 0) — pass full proceeds as gain", () => {
+    const r = calculateCapitalGains({
+      gain: 50_000, // sellPrice * qty when cost = 0
+      asset: "shares-listed",
+      ownerType: "individual",
+      holdingDays: 400,
+    });
+    expect(r.rate).toBe(0.05);
+    expect(r.tax).toBe(2_500);
+  });
 });
 
 describe("Corporate tax", () => {

@@ -9,7 +9,7 @@
 |---|---|
 | Annual income tax | `calculateIncomeTax({ income, status?, profile?, fiscalYear?, deductions? })` |
 | TDS by category | `calculateTDS({ amount, type, fiscalYear? })` |
-| Salary monthly TDS | `calculateSalaryTDS({ annualIncome, status?, profile?, deductions?, fiscalYear? })` |
+| Salary monthly TDS | `calculateSalaryTDS({ annualIncome, status?, profile?, deductions?, fiscalYear? })` — `deductions` accepts `number` or `SalaryDeductions` block |
 | VAT 13% (excl/incl) | `calculateVAT(amount, { inclusive?, fiscalYear?, rate? })` |
 | Capital gains | `calculateCapitalGains({ gain, asset, ownerType, holdingDays?, fiscalYear? })` |
 | SSF on basic | `calculateSSF(basic, { fiscalYear? })` |
@@ -54,7 +54,15 @@ interface IncomeTaxOptions {
   status?: FilingStatus;
   fiscalYear?: FiscalYear;
   profile?: Omit<TaxProfile, "status">;
-  deductions?: number;
+  deductions?: number;            // pre-calculated total
+}
+
+interface SalaryTdsOptions {
+  annualIncome: number;
+  status?: FilingStatus;
+  profile?: Omit<TaxProfile, "status">;
+  deductions?: number | SalaryDeductions;   // block is auto-capped via totalDeductions
+  fiscalYear?: FiscalYear;
 }
 function calculateIncomeTax(opts: IncomeTaxOptions): IncomeTaxResult;
 function applySlabs(taxableIncome: number, slabs: SlabSet): { tax: number; perBracket: ... };
@@ -88,8 +96,9 @@ function isAboveVATThreshold(turnover: number, type: "goods" | "service", fiscal
 
 interface CapitalGainsOptions {
   gain: number;
-  asset: "shares-listed" | "shares-unlisted" | "land";
-  ownerType: "individual" | "entity";
+  // For bonus shares: pass `gain = sellPrice * qty` (cost basis = 0) and asset "shares-listed".
+  asset: "shares-listed" | "shares-listed-promoter" | "shares-unlisted" | "land";
+  ownerType: "individual" | "entity";   // ignored for promoter (always 10% flat)
   holdingDays?: number;
   fiscalYear?: FiscalYear;
 }
@@ -170,11 +179,14 @@ const DEFAULT_FISCAL_YEAR: FiscalYear;
 | `shares-listed-individual-short` | 7.5% |
 | `shares-listed-individual-long` | 5% |
 | `shares-listed-entity` | 10% |
+| `shares-listed-promoter` | 10% (flat, any holding) |
 | `shares-unlisted-individual` | 10% |
 | `shares-unlisted-entity` | 15% |
 | `land-individual-short` | 7.5% |
 | `land-individual-long` | 5% |
 | `land-entity` | 1.5% |
+
+**Bonus shares**: pass `gain = sellPrice * qty` (cost basis = 0) and `asset: "shares-listed"`; the rate then follows the holding period normally.
 
 ### Corporate
 
@@ -212,6 +224,13 @@ calculateIncomeTax({ income: 1_000_000, profile: { isSSFMember: true } }).tax;  
 ```ts
 const annual = 1_200_000;
 calculateSalaryTDS({ annualIncome: annual }).monthlyTds;   // ≈ 11,250
+
+// With a deductions block — auto-capped via totalDeductions:
+calculateSalaryTDS({
+  annualIncome: 1_200_000,
+  profile: { isSSFMember: true },
+  deductions: { retirement: 600_000, lifeInsurance: 50_000 },
+});
 ```
 
 ### Vendor bill
@@ -234,6 +253,21 @@ calculateCapitalGains({
   ownerType: "individual",
   holdingDays: 400,    // > 365 → long-term → 5%
 }).tax;   // 5000
+
+// Promoter shares — flat 10% regardless of holding:
+calculateCapitalGains({
+  gain: 100_000,
+  asset: "shares-listed-promoter",
+  ownerType: "individual",
+}).tax;   // 10000
+
+// Bonus shares — cost basis = 0; pass full proceeds as gain:
+calculateCapitalGains({
+  gain: sellPrice * qty,
+  asset: "shares-listed",
+  ownerType: "individual",
+  holdingDays,
+});
 ```
 
 ### Full payroll

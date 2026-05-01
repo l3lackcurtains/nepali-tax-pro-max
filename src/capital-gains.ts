@@ -27,14 +27,24 @@ import { ensureNonNegative, r2 } from "./util.js";
 export interface CapitalGainsOptions {
   /** Realised gain in NPR. */
   readonly gain: number;
-  /** Asset class. */
+  /**
+   * Asset class.
+   *  - `"shares-listed"`: ordinary listed shares (individual: 7.5% short / 5% long, entity: 10%).
+   *  - `"shares-listed-promoter"`: promoter shares — flat 10% regardless of holding period.
+   *  - `"shares-unlisted"`: unlisted/private shares (10% individual, 15% entity).
+   *  - `"land"`: real estate (individual: 7.5% short / 5% long over 5y, entity: 1.5%).
+   *
+   * For **bonus shares**, pass `gain = sellPrice * qty` (cost basis = 0) and
+   * `asset: "shares-listed"` — the rate then follows the holding period.
+   */
   readonly asset:
     | "shares-listed"
+    | "shares-listed-promoter"
     | "shares-unlisted"
     | "land";
-  /** Owner type. */
+  /** Owner type. Ignored for `"shares-listed-promoter"` (always individual flat rate). */
   readonly ownerType: "individual" | "entity";
-  /** Holding period in days (only relevant for individuals). */
+  /** Holding period in days (only relevant for individuals on listed shares / land). */
   readonly holdingDays?: number;
   /** Fiscal year (default current). */
   readonly fiscalYear?: FiscalYear;
@@ -56,6 +66,9 @@ const LAND_LONG_TERM_DAYS = 5 * 365; // 1825
 /** Resolve the canonical `CapitalGainsAsset` key from high-level inputs. */
 function resolveAssetKey(opts: CapitalGainsOptions): CapitalGainsAsset {
   const { asset, ownerType, holdingDays = 0 } = opts;
+  if (asset === "shares-listed-promoter") {
+    return "shares-listed-promoter";
+  }
   if (asset === "shares-listed") {
     if (ownerType === "entity") return "shares-listed-entity";
     return holdingDays >= SHARES_LONG_TERM_DAYS

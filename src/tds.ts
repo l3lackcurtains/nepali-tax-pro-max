@@ -85,8 +85,13 @@ export interface SalaryTdsOptions {
   readonly status?: TaxProfile["status"];
   /** Tax-payer profile flags. */
   readonly profile?: Omit<TaxProfile, "status">;
-  /** Pre-calculated total annual deductions. */
-  readonly deductions?: number;
+  /**
+   * Annual deductions to subtract from gross. Either:
+   *  - a pre-calculated `number` total, or
+   *  - a `SalaryDeductions` block (retirement / lifeInsurance / healthInsurance
+   *    / donation) which is internally capped via `totalDeductions`.
+   */
+  readonly deductions?: number | SalaryDeductions;
   /** Fiscal year — defaults to current. */
   readonly fiscalYear?: FiscalYear;
 }
@@ -106,12 +111,21 @@ export interface SalaryTdsResult {
  * proration explicitly.
  */
 export function calculateSalaryTDS(options: SalaryTdsOptions): SalaryTdsResult {
+  const deductionsTotal =
+    typeof options.deductions === "number" || options.deductions === undefined
+      ? options.deductions
+      : totalDeductions(
+          options.deductions,
+          options.fiscalYear,
+          options.profile?.isSSFMember ?? false,
+          Math.max(0, options.annualIncome),
+        );
   const result = calculateIncomeTax({
     income: options.annualIncome,
     status: options.status,
     fiscalYear: options.fiscalYear,
     profile: options.profile,
-    deductions: options.deductions,
+    deductions: deductionsTotal,
   });
   return {
     fiscalYear: result.fiscalYear,
