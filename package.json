@@ -1,6 +1,6 @@
 {
   "name": "nepali-tax-pro-max",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "नेपाली कर — Nepal IRD income tax, TDS, VAT, capital gains, SSF, CIT, PF, payroll, and corporate tax calculations. Fiscal-year-aware (FY 2081/82+), TypeScript-first, zero deps, ESM+CJS. For accountants, payroll software, fintech, and ERPs.",
   "type": "module",
   "main": "./dist/index.cjs",

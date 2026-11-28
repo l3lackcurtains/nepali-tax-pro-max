@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.1.0](https://github.com/l3lackcurtains/nepali-tax-pro-max/compare/v2.0.0...v2.1.0) (2026-11-28)
+
+
+### Features
+
+* modernize toolchain and fix correctness issues for 2026-2027 ([89c5efe](https://github.com/l3lackcurtains/nepali-tax-pro-max/commit/89c5efe3fa7070241dcd2c81622b3f66918f6dcf))
+* update capital gains and salary TDS calculations, add support for promoter shares and bonus shares ([3bbbf99](https://github.com/l3lackcurtains/nepali-tax-pro-max/commit/3bbbf99412b687a50e7034945d715d7726e89996))
+
 ## [2.0.0] - 2026-11-28
 
 > **Major release.** Computed tax amounts change for several cases (retirement deduction cap, disability/pension relief, payroll net pay, capital-gains day boundaries, donation base). Read the *Changed (BREAKING)* list below before upgrading.
