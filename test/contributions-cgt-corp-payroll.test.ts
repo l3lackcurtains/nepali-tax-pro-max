@@ -36,17 +36,18 @@ describe("PF", () => {
 });
 
 describe("CIT", () => {
-  it("caps at 300k for non-SSF", () => {
+  it("caps at 500k for non-SSF", () => {
     const r = calculateCIT(500_000);
-    expect(r.cap).toBe(300_000);
-    expect(r.cappedContribution).toBe(300_000);
-    expect(r.excess).toBe(200_000);
+    expect(r.cap).toBe(500_000);
+    expect(r.cappedContribution).toBe(500_000);
+    expect(r.excess).toBe(0);
   });
 
   it("caps at 500k for SSF members", () => {
     const r = calculateCIT(600_000, { isSSFMember: true });
     expect(r.cap).toBe(500_000);
     expect(r.cappedContribution).toBe(500_000);
+    expect(r.excess).toBe(100_000);
   });
 });
 

@@ -54,6 +54,7 @@ export const RATES_FY_2081_82: RatesSnapshot = {
     "interest-bank-individual": 0.05,   // Bank interest to natural person — final.
     "interest-other": 0.15,
     commission: 0.15,
+    "insurance-agent": 0.15,            // No special rule before FY 2083/84.
     lottery: 0.25,                      // Lottery / windfall gain.
     "meeting-allowance": 0.15,
     "aircraft-lease": 0.10,
@@ -109,7 +110,13 @@ export const RATES_FY_2081_82: RatesSnapshot = {
   },
 
   deductionCaps: {
-    retirement: 300_000,         // Non-SSF members
+    // Approved retirement fund contributions (SSF / CIT / PF / pension fund) are
+    // deductible up to the lowest of the actual contribution, Rs 500,000 and
+    // 1/3 of assessable income. From FY 2081/82 the Rs 500,000 ceiling applies
+    // to *every* approved retirement fund (in FY 2080/81 SSF contributions had
+    // a higher ceiling than PF/CIT). The 1/3-of-assessable-income limb is not
+    // modelled by this library.
+    retirement: 500_000,         // Non-SSF members (PF / CIT / pension fund)
     retirementSsf: 500_000,      // SSF members
     lifeInsurance: 40_000,
     healthInsurance: 20_000,

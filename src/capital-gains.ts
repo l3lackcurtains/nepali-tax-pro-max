@@ -1,17 +1,16 @@
 /**
  * Capital gains tax for shares (listed/unlisted) and real estate.
  *
- * Holding-period thresholds:
- *  - Listed shares (individual): 365 days for long-term
- *  - Land/building (individual): 5 years (1825 days) for long-term
+ * Holding-period thresholds (Income Tax Act 2058 s.24):
+ *  - Listed shares (individual): held for **more than** 365 days → long-term
+ *  - Land/building (individual): owned for **more than** 5 years → long-term
  *
  * @example
  * calculateCapitalGains({
- *   asset: "shares-listed-individual",
+ *   asset: "shares-listed",
  *   gain: 100000,
  *   holdingDays: 400,
  *   ownerType: "individual",
- *   listed: true,
  * });
  * // { tax: 5000, rate: 0.05, ... }
  */
@@ -44,8 +43,23 @@ export interface CapitalGainsOptions {
     | "land";
   /** Owner type. Ignored for `"shares-listed-promoter"` (always individual flat rate). */
   readonly ownerType: "individual" | "entity";
-  /** Holding period in days (only relevant for individuals on listed shares / land). */
+  /**
+   * Holding period in days (only relevant for individuals on listed shares / land).
+   * Long-term treatment requires **more than** 365 days for listed shares and
+   * **more than** 5 years (1,826 days) for land/building.
+   */
   readonly holdingDays?: number;
+  /**
+   * Override individual capital-gains rates, keyed by the canonical
+   * `CapitalGainsAsset` key.
+   *
+   * Useful when the gazette position differs from the rate table shipped for
+   * the fiscal year — e.g. FY 2083/84 listed shares are 3.75% / 5% per the
+   * gazette notice of 22 September 2026, while the original Finance Act 2083
+   * rates were 7.5% / 10%. Any key not present falls back to the fiscal-year
+   * rate.
+   */
+  readonly capitalGains?: Partial<Record<CapitalGainsAsset, number>>;
   /** Fiscal year (default current). */
   readonly fiscalYear?: FiscalYear;
 }
@@ -60,6 +74,12 @@ export interface CapitalGainsResult {
   readonly netProceeds: number;
 }
 
+/**
+ * Holding-period thresholds. The Act grants the long-term (lower) rate only
+ * for securities held for *more than* 365 days and property owned for *more
+ * than* 5 years — so exactly 365 days (or exactly 1,825 days) is still
+ * short-term.
+ */
 const SHARES_LONG_TERM_DAYS = 365;
 const LAND_LONG_TERM_DAYS = 5 * 365; // 1825
 
@@ -71,7 +91,7 @@ function resolveAssetKey(opts: CapitalGainsOptions): CapitalGainsAsset {
   }
   if (asset === "shares-listed") {
     if (ownerType === "entity") return "shares-listed-entity";
-    return holdingDays >= SHARES_LONG_TERM_DAYS
+    return holdingDays > SHARES_LONG_TERM_DAYS
       ? "shares-listed-individual-long"
       : "shares-listed-individual-short";
   }
@@ -82,7 +102,7 @@ function resolveAssetKey(opts: CapitalGainsOptions): CapitalGainsAsset {
   }
   // land
   if (ownerType === "entity") return "land-entity";
-  return holdingDays >= LAND_LONG_TERM_DAYS
+  return holdingDays > LAND_LONG_TERM_DAYS
     ? "land-individual-long"
     : "land-individual-short";
 }
@@ -90,9 +110,18 @@ function resolveAssetKey(opts: CapitalGainsOptions): CapitalGainsAsset {
 /** Calculate capital gains tax (high-level form). */
 export function calculateCapitalGains(opts: CapitalGainsOptions): CapitalGainsResult {
   ensureNonNegative(opts.gain, "calculateCapitalGains");
+  ensureNonNegative(opts.holdingDays ?? 0, "calculateCapitalGains.holdingDays");
   const rates = getRates(opts.fiscalYear);
   const key = resolveAssetKey(opts);
-  const rate = rates.capitalGains[key];
+  const override = opts.capitalGains?.[key];
+  if (override !== undefined) {
+    if (!Number.isFinite(override) || override < 0 || override > 1) {
+      throw new RangeError(
+        `calculateCapitalGains: capitalGains["${key}"] must be a finite fraction between 0 and 1, got ${override}`,
+      );
+    }
+  }
+  const rate = override ?? rates.capitalGains[key];
   const tax = r2(opts.gain * rate);
   return {
     fiscalYear: rates.fiscalYear,

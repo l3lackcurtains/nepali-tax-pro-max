@@ -7,6 +7,6 @@ export default defineConfig({
   clean: true,
   sourcemap: true,
   minify: false,
-  target: "es2020",
+  target: "es2022",
   outExtension: ({ format }) => ({ js: format === "cjs" ? ".cjs" : ".js" }),
 });

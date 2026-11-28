@@ -20,6 +20,15 @@ export interface VatOptions {
   readonly fiscalYear?: FiscalYear;
   /** Override VAT rate (default = current FY rate, 13%). */
   readonly rate?: number;
+  /**
+   * Use the fiscal year's **reduced** VAT rate instead of the standard one.
+   *
+   * The Finance Act 2083 introduced a 5% rate for ride-sharing platform
+   * collections and for electricity sold to final consumers (FY 2083/84).
+   * Fiscal years without a reduced rate fall back to the standard rate, so
+   * this option is safe to pass for any year. Ignored when `rate` is given.
+   */
+  readonly reduced?: boolean;
 }
 
 /**
@@ -29,11 +38,17 @@ export interface VatOptions {
  * @example
  * calculateVAT(1000)                         // exclusive: vat=130, total=1130
  * calculateVAT(1130, { inclusive: true })    // inclusive: base=1000, vat=130
+ * calculateVAT(1000, { fiscalYear: "2083/84", reduced: true })   // vat=50
  */
 export function calculateVAT(amount: number, options: VatOptions = {}): VatResult {
   ensureNonNegative(amount, "calculateVAT");
   const rates = getRates(options.fiscalYear);
-  const rate = options.rate ?? rates.vat.rate;
+  const rate =
+    options.rate ??
+    (options.reduced ? (rates.vat.rateReduced ?? rates.vat.rate) : rates.vat.rate);
+  if (typeof rate !== "number" || !Number.isFinite(rate) || rate < 0 || rate > 1) {
+    throw new RangeError(`calculateVAT: rate must be a finite fraction between 0 and 1, got ${rate}`);
+  }
   if (options.inclusive) {
     const base = amount / (1 + rate);
     const vat = amount - base;
@@ -65,9 +80,20 @@ export function addVAT(base: number, fiscalYear?: FiscalYear): number {
   return calculateVAT(base, { inclusive: false, fiscalYear }).vat;
 }
 
-/** Get the current standard VAT rate (default 13%). */
-export function getVATRate(fiscalYear?: FiscalYear): number {
-  return getRates(fiscalYear).vat.rate;
+/**
+ * Get the VAT rate for a fiscal year.
+ *
+ * @param fiscalYear - fiscal year (default = the pinned default FY).
+ * @param tier - `"standard"` (13%) or `"reduced"` (5% from FY 2083/84).
+ *               Years without a reduced rate return the standard rate.
+ */
+export function getVATRate(
+  fiscalYear?: FiscalYear,
+  tier: "standard" | "reduced" = "standard",
+): number {
+  const vat = getRates(fiscalYear).vat;
+  if (tier === "reduced") return vat.rateReduced ?? vat.rate;
+  return vat.rate;
 }
 
 /** Get the VAT-registration threshold for goods or services. */
@@ -76,7 +102,9 @@ export function getVATThreshold(
   fiscalYear?: FiscalYear,
 ): number {
   const rates = getRates(fiscalYear);
-  return type === "goods" ? rates.vat.thresholdGoods : rates.vat.thresholdService;
+  if (type === "goods") return rates.vat.thresholdGoods;
+  if (type === "service") return rates.vat.thresholdService;
+  throw new TypeError(`getVATThreshold: unknown threshold type "${type}"`);
 }
 
 /** True if a turnover triggers mandatory VAT registration. */

@@ -10,7 +10,7 @@ The complete Nepal tax calculator. **IRD income tax slabs (single/couple, SSF/di
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
 ![Zero deps](https://img.shields.io/badge/dependencies-0-success)
-![FY](https://img.shields.io/badge/FY-2081/82-orange)
+![FY](https://img.shields.io/badge/FY-2081%2F82%20%2B%202082%2F83%20%2B%202083%2F84-orange)
 
 </div>
 
@@ -39,7 +39,7 @@ The complete Nepal tax calculator. **IRD income tax slabs (single/couple, SSF/di
 ## ✨ Highlights
 
 - 🇳🇵 **Built for Nepal** — IRD slabs, NPR rupees, fiscal-year-aware (Shrawan–Ashad)
-- 📅 **Fiscal-year-versioned** — pin to `"2081/82"`, never mutate historical rates
+- 📅 **Fiscal-year-versioned** — ships **2081/82, 2082/83 and 2083/84**; never mutate historical rates
 - 👥 **Full profile coverage** — single/couple, SSF members, disabled, pensioner, women rebate, non-resident, remote-area
 - 💼 **15+ TDS categories** — rent, royalty, dividend, interest, commission, lottery, …
 - 💰 **VAT calculator** — 13%, exclusive/inclusive, threshold checker
@@ -69,7 +69,7 @@ yarn add nepali-tax-pro-max
 bun add nepali-tax-pro-max
 ```
 
-Works with **Node ≥ 14**, modern browsers, Deno, Bun, Cloudflare Workers, Vercel Edge.
+Works with **Node ≥ 22**, modern browsers, Deno, Bun, Cloudflare Workers, Vercel Edge.
 
 ---
 
@@ -140,9 +140,10 @@ calculatePayroll({
 
 | Rule | Why |
 |---|---|
-| **Default fiscal year is 2081/82** (Shrawan 1, 2081 → Ashad 31, 2082). | Most current. Override via `{ fiscalYear: "2081/82" }`. |
+| **Default fiscal year is pinned to `"2081/82"`** (Shrawan 1, 2081 → Ashad 31, 2082). | Deliberate: the default never moves under you, so an upgrade cannot silently change a computed tax amount. Opt in to a newer FY with `{ fiscalYear: "2083/84" }`. |
+| **Three fiscal years are shipped** — `"2081/82"`, `"2082/83"`, `"2083/84"`. | `getSupportedFiscalYears()` lists them; `getRates(fy)` throws a clear `RangeError` for anything else (no silent fallback). |
 | **All rate data is keyed by fiscal year** in `RATES_BY_FY`. | Never mutate historical rates — add new files for new FYs. |
-| **Single vs couple slabs differ.** | Couple gets a wider basic exemption (Rs 6 lakh vs 5 lakh). |
+| **Single vs couple slabs differ** (2081/82 and 2082/83). | Couple gets a wider basic exemption (Rs 6 lakh vs 5 lakh). FY 2083/84 deleted the couple ladder — couple and single now share one table. |
 | **SSF members skip the 1% SST.** | Pass `profile: { isSSFMember: true }`. |
 | **Non-resident is flat 25%** — no slabs. | Pass `profile: { residency: "non-resident" }`. |
 | **Salary TDS uses slabs**; everything else is flat-rate per category. | `calculateTDS` rejects `"salary"` — use `calculateSalaryTDS` or `calculatePayroll`. |
@@ -183,7 +184,7 @@ getEffectiveRate(1_000_000);  // 0.085
 getMarginalRate(800_000);     // 0.20
 ```
 
-### FY 2081/82 slabs
+### FY 2081/82 slabs (the default)
 
 | Bracket | Single (Rs) | Couple (Rs) | Rate |
 |---|---|---|---|
@@ -194,13 +195,40 @@ getMarginalRate(800_000);     // 0.20
 | 5 | 20,00,001 – 50,00,000 | 20,00,001 – 50,00,000 | 36% |
 | 6 | Above 50,00,000 | Above 50,00,000 | 39% |
 
+### FY 2082/83 slabs
+
+Identical to FY 2081/82, except deposit-interest TDS rises from 5% to 6%.
+
+### FY 2083/84 slabs
+
+The couple ladder was **deleted** — single and couple now share one table.
+
+| Bracket | Single & Couple (Rs) | Rate |
+|---|---|---|
+| 1 (SST) | 0 – 10,00,000 | 1% (0% if SSF) |
+| 2 | 10,00,001 – 15,00,000 | 10% |
+| 3 | 15,00,001 – 25,00,000 | 20% |
+| 4 | 25,00,001 – 40,00,000 | 27% |
+| 5 | Above 40,00,000 | 29% |
+
+Other FY 2083/84 changes: deposit-interest TDS 6%; exam-fee TDS 15% → 5%; consumer-committee
+withholding removed (0%); a new **insurance-agent** TDS category at 20%; donation deduction cap
+raised to Rs 3 lakh; a **5% VAT** tier (use `{ reduced: true }`); and listed-share capital gains
+for an individual at **3.75%** (held more than 365 days) / **5%** (365 days or less).
+
+> ⚠️ **Listed-share CGT in FY 2083/84.** The Finance Act 2083 set listed-share capital gains for
+> an individual at 7.5% / 10%. A gazette notice dated **22 Sep 2026** superseded that with
+> **3.75% / 5%**, which is what this package ships. If your filing position follows the
+> original Act, override the rates explicitly:
+> `calculateCapitalGains({ asset: "shares-listed-individual", …, capitalGains: { "shares-listed-individual-short": 0.10, "shares-listed-individual-long": 0.075 } })`.
+
 ### Profile modifiers
 
 | Flag | Effect |
 |---|---|
-| `isSSFMember: true` | First slab is 0% (no 1% SST), retirement deduction cap rises to Rs 5 lakh |
-| `isDisabled: true` | Basic exemption widens by 50% (e.g. Rs 5L → Rs 7.5L for single) |
-| `isPensioner: true` | Basic exemption widens by 25% |
+| `isSSFMember: true` | 1% SST slab becomes 0% (SSF members are exempt) |
+| `isDisabled: true` | **Deduction** from total income: 50% of the first slab (Rs 2.5 lakh single / 3 lakh couple), capped at actual income |
+| `isPensioner: true` | **Deduction** from total income: 25% of the first slab (Rs 1.25 lakh single / 1.5 lakh couple), or the actual `pensionIncome` if lower |
 | `isWomanRebate: true` | 10% rebate on tax (employment income, single only) |
 | `residency: "non-resident"` | Flat 25% on Nepal-source income, no slabs |
 | `remoteArea: "A"` to `"E"` | Additional Rs 50k → Rs 10k deduction |
@@ -225,26 +253,29 @@ calculateSalaryTDS({ annualIncome: 1_000_000 });
 getTDSRate("commission");    // 0.15
 ```
 
-### TDS categories (FY 2081/82)
+### TDS categories
 
-| Category | Rate |
-|---|---|
-| `rent` | 10% |
-| `rent-vehicle` | 1.5% |
-| `service-vat-registered` | 1.5% |
-| `service-non-vat` | 15% |
-| `service-non-resident` | 15% |
-| `royalty` | 15% |
-| `dividend-resident` / `dividend-non-resident` | 5% |
-| `interest-bank-individual` | 5% |
-| `interest-other` | 15% |
-| `commission` | 15% |
-| `lottery` | 25% |
-| `meeting-allowance` | 15% |
-| `aircraft-lease` | 10% |
-| `reinsurance-non-resident` | 1.5% |
-| `consumer-committee` | 1.5% |
-| `exam-fee` | 15% |
+Rates shown are for the **default FY 2081/82**. Where a later FY changes a rate, it is noted.
+
+| Category | Rate | FY changes |
+|---|---|---|
+| `rent` | 10% | |
+| `rent-vehicle` | 1.5% | |
+| `service-vat-registered` | 1.5% | |
+| `service-non-vat` | 15% | |
+| `service-non-resident` | 15% | |
+| `royalty` | 15% | |
+| `dividend-resident` / `dividend-non-resident` | 5% | |
+| `interest-bank-individual` | 5% | 6% from FY 2082/83 |
+| `interest-other` | 15% | |
+| `commission` | 15% | |
+| `lottery` | 25% | |
+| `meeting-allowance` | 15% | |
+| `aircraft-lease` | 10% | |
+| `reinsurance-non-resident` | 1.5% | |
+| `consumer-committee` | 1.5% | 0% from FY 2083/84 (withholding removed) |
+| `exam-fee` | 15% | 5% from FY 2083/84 |
+| `insurance-agent` | 15% | 20% from FY 2083/84 |
 
 ---
 
@@ -263,7 +294,15 @@ isAboveVATThreshold(60_00_000, "goods");   // true (above Rs 50 lakh)
 isAboveVATThreshold(40_00_000, "service"); // true (above Rs 30 lakh)
 ```
 
-VAT rate: **13%**. Thresholds: **Rs 50 lakh goods / Rs 30 lakh services** (FY 2081/82).
+VAT rate: **13%** standard in every shipped FY (thresholds: **Rs 50 lakh goods / Rs 30 lakh
+services**). FY 2083/84 adds a **5% reduced tier**:
+
+```ts
+calculateVAT(1000, { fiscalYear: "2083/84", reduced: true });
+// { base: 1000, vat: 50, total: 1050, inclusive: false }
+
+getVATRate("2083/84", "reduced"); // 0.05
+```
 
 ---
 
@@ -293,12 +332,12 @@ calculateCapitalGains({
 | Asset | Rate |
 |---|---|
 | Listed shares — individual, < 365 days | 7.5% |
-| Listed shares — individual, ≥ 365 days | 5% |
+| Listed shares — individual, held more than 365 days | 5% |
 | Listed shares — entity | 10% |
 | Unlisted shares — individual | 10% |
 | Unlisted shares — entity | 15% |
 | Land/building — individual, < 5 years | 7.5% |
-| Land/building — individual, ≥ 5 years | 5% |
+| Land/building — individual, held more than 5 years | 5% |
 | Land/building — entity | 1.5% (advance) |
 
 ---
@@ -334,7 +373,7 @@ calculateCIT(600_000, { isSSFMember: true });
 |---|---|---|---|
 | **SSF** | 11% | 20% | Total 31% on basic. SSF members skip 1% SST. |
 | **PF** | 10% | 10% | Standard provident fund. |
-| **CIT** | voluntary | — | Capped at Rs 3 lakh (or Rs 5 lakh for SSF members). |
+| **CIT** | voluntary | — | Capped at Rs 5 lakh (all approved retirement funds). |
 
 ---
 
@@ -377,6 +416,7 @@ calculatePayroll({
 //   ssfEmployee: 71500,         // 11% × 650000 (basic only)
 //   ssfEmployer: 130000,        // 20% × 650000
 //   annualDeductions: ...,
+//   annualWithheld: ...,        // all deductions actually withheld from pay
 //   taxableIncome: ...,
 //   annualTax: ...,
 //   monthlyTds: ...,
@@ -389,10 +429,10 @@ calculatePayroll({
 Pipeline:
 1. **Annualize** — 12 × monthly + festival bonus
 2. **SSF or PF** on basic
-3. **Cap deductions** (life insurance ≤ 40k, health ≤ 20k, donation ≤ 5% of income or 100k, retirement ≤ 300k or 500k for SSF)
+3. **Cap deductions** (life insurance ≤ 40k, health ≤ 20k, donation ≤ 5% of taxable income before the donation or 100k, retirement ≤ 500k for all approved retirement funds)
 4. **Apply slabs** to taxable income
 5. **Apply rebates** (women, etc.)
-6. **Annual net** = gross − employee retirement − tax
+6. **Annual net** = gross − all withheld deductions (`annualWithheld`) − tax
 7. **Monthly TDS** = annualTax / 12
 
 ---
@@ -459,7 +499,7 @@ calculateBill({ serviceAmount: 100_000, tdsType: "rent" });
 | `calculateVAT(amount, opts?)` | Base/vat/total breakdown. |
 | `extractVAT(totalInclusive, fy?)` | VAT amount from inclusive total. |
 | `addVAT(base, fy?)` | VAT amount on top of exclusive base. |
-| `getVATRate(fy?)` | Standard rate (default 13%). |
+| `getVATRate(fy?, tier?)` | Standard rate (13%), or `"reduced"` (5%, FY 2083/84 only). |
 | `getVATThreshold("goods" \| "service", fy?)` | Registration threshold. |
 | `isAboveVATThreshold(turnover, type, fy?)` | True if turnover triggers registration. |
 
@@ -514,10 +554,56 @@ calculateBill({ serviceAmount: 100_000, tdsType: "rent" });
 | Function / Constant | Description |
 |---|---|
 | `getRates(fy?)` | Full `RatesSnapshot` for a FY. |
-| `getSupportedFiscalYears()` | List of FYs in the registry. |
+| `getSupportedFiscalYears()` | List of FYs in the registry (`"2081/82"`, `"2082/83"`, `"2083/84"`). |
 | `RATES_BY_FY` | Map of FY → snapshot. |
-| `RATES_FY_2081_82` | Snapshot for current FY. |
-| `DEFAULT_FISCAL_YEAR` | `"2081/82"`. |
+| `RATES_FY_2081_82` | Snapshot for FY 2081/82 (the default). |
+| `RATES_FY_2082_83` | Snapshot for FY 2082/83. |
+| `RATES_FY_2083_84` | Snapshot for FY 2083/84. |
+| `DEFAULT_FISCAL_YEAR` | `"2081/82"` — **pinned**, so an upgrade never silently changes a computed amount. Pass `fiscalYear` to opt into a newer FY. |
+
+</details>
+
+<details open>
+<summary><strong>TypeScript types</strong></summary>
+
+Every public type is exported — import them for end-to-end type safety:
+
+```ts
+import type {
+  // Inputs
+  BillOptions,
+  CapitalGainsOptions,
+  CorporateTaxOptions,
+  IncomeTaxOptions,
+  PayrollOptions,
+  SalaryTdsOptions,
+  TdsOptions,
+  VatOptions,
+  TaxProfile,
+  // Results
+  BillResult,
+  CapitalGainsResult,
+  CitResult,
+  CorporateTaxResult,
+  IncomeTaxResult,
+  PayrollResult,
+  PfResult,
+  SalaryDeductions,
+  SalaryTdsResult,
+  SsfResult,
+  TdsResult,
+  VatResult,
+  // Enums / unions / structures
+  CapitalGainsAsset,
+  CorporateCategory,
+  FilingStatus,
+  FiscalYear,
+  RatesSnapshot,
+  SlabSet,
+  TaxSlab,
+  TdsCategory,
+} from "nepali-tax-pro-max";
+```
 
 </details>
 

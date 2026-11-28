@@ -30,22 +30,49 @@ export type SlabSet = readonly TaxSlab[];
 /** TDS payment categories with their default rates. */
 export type TdsCategory =
   | "salary"
+  /**
+   * Rent paid by a resident person (10%). Note: house rent received by a
+   * natural person is *not* subject to TDS — it is taxed by the local
+   * municipality under the house rent tax.
+   */
   | "rent"
+  /** Rent of a vehicle / equipment paid to a VAT-registered rental business. */
   | "rent-vehicle"
+  /** Service fee paid to a VAT-registered resident (or a VAT-exempt entity). */
   | "service-vat-registered"
+  /** Service fee paid to a resident who is not VAT-registered. */
   | "service-non-vat"
+  /** Service fee paid to a non-resident. */
   | "service-non-resident"
+  /** Royalty, interest, commission and similar returns — the general rate. */
   | "royalty"
+  /** Dividend distributed by a resident company — final withholding. */
   | "dividend-resident"
+  /** Dividend paid to a non-resident — final withholding. */
   | "dividend-non-resident"
+  /** Deposit / bond interest paid to a natural person — final withholding. */
   | "interest-bank-individual"
+  /** Interest paid to entities and other interest returns. */
   | "interest-other"
+  /** Commission and sales incentives. */
   | "commission"
+  /**
+   * Service fee / commission paid to an insurance agent who is a **resident
+   * natural person** — 20% final withholding from FY 2083/84 (Finance Act
+   * 2083). Before FY 2083/84 the general commission rate (15%) applied.
+   */
+  | "insurance-agent"
+  /** Windfall gain (lottery, prize) — final withholding. */
   | "lottery"
+  /** Meeting / sitting fee. */
   | "meeting-allowance"
+  /** Lease of an aircraft. */
   | "aircraft-lease"
+  /** Reinsurance premium paid to a non-resident. */
   | "reinsurance-non-resident"
+  /** Payment made through a consumer committee above the statutory threshold. */
   | "consumer-committee"
+  /** Registration, tuition and exam fees paid to a foreign institution. */
   | "exam-fee";
 
 /** Capital gains asset categories. */
@@ -78,7 +105,19 @@ export interface RatesSnapshot {
   readonly slabsSingle: SlabSet;
   readonly slabsCouple: SlabSet;
   readonly tds: Readonly<Record<TdsCategory, number>>;
-  readonly vat: { readonly rate: number; readonly thresholdGoods: number; readonly thresholdService: number };
+  readonly vat: {
+    /** Standard VAT rate (13% for every FY shipped so far). */
+    readonly rate: number;
+    /**
+     * Reduced VAT rate introduced by the Finance Act 2083 (5%) for
+     * ride-sharing platform collections and electricity sold to final
+     * consumers. Absent for fiscal years that had a single rate — the
+     * reduced rate then falls back to `rate`.
+     */
+    readonly rateReduced?: number;
+    readonly thresholdGoods: number;
+    readonly thresholdService: number;
+  };
   readonly capitalGains: Readonly<Record<CapitalGainsAsset, number>>;
   readonly corporate: Readonly<Record<CorporateCategory, number>>;
   readonly ssf: {
@@ -103,15 +142,29 @@ export interface TaxProfile {
   readonly status: FilingStatus;
   /** Member of Social Security Fund — exempts from 1% SST and unlocks higher retirement cap. */
   readonly isSSFMember?: boolean;
-  /** Disabled person — gets +50% on basic exemption. */
+  /**
+   * Disabled person — gets an additional deduction of 50% of the basic
+   * exemption (first tax band). Modelled as a deduction from total income,
+   * not as a widened tax band.
+   */
   readonly isDisabled?: boolean;
   /**
    * Female with employment-only income — 10% rebate on tax.
    * Applies to `status: "single"` only (couples claim deduction differently).
    */
   readonly isWomanRebate?: boolean;
-  /** Pensioner — gets +25% on basic exemption. */
+  /**
+   * Pensioner — gets a deduction of the lower of 25% of the basic exemption
+   * and the actual pension income. Modelled as a deduction from total income,
+   * not as a widened tax band.
+   */
   readonly isPensioner?: boolean;
+  /**
+   * Gross annual pension income. Only used when `isPensioner` is `true`; the
+   * pension exemption is capped at the lower of this amount and 25% of the
+   * basic exemption. When omitted, the full 25% cap is allowed.
+   */
+  readonly pensionIncome?: number;
   /** Remote area category A-E (deduction Rs 10k–50k). */
   readonly remoteArea?: "A" | "B" | "C" | "D" | "E";
   /** Resident or non-resident — non-resident is flat 25%. */
@@ -150,7 +203,18 @@ export interface SalaryDeductions {
 export interface PayrollResult {
   readonly fiscalYear: FiscalYear;
   readonly annualGross: number;
+  /**
+   * Tax-deductible deductions applied to arrive at `taxableIncome`
+   * (retirement + life insurance + health insurance + donation, each capped
+   * per the FY rules).
+   */
   readonly annualDeductions: number;
+  /**
+   * Total employee deductions actually withheld from salary (uncapped).
+   * Use this for payslip totals: `annualGross - annualWithheld - annualTax`
+   * is exactly `annualNet`.
+   */
+  readonly annualWithheld: number;
   readonly taxableIncome: number;
   readonly annualTax: number;
   readonly monthlyTds: number;

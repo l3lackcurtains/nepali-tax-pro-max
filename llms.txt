@@ -1,7 +1,7 @@
 # nepali-tax-pro-max — LLM cheat sheet
 
 > Nepal IRD income tax + TDS + VAT + capital gains + SSF/PF + payroll + corporate tax library.
-> Fiscal-year-versioned (default 2081/82). TypeScript-first. Zero deps. ESM + CJS.
+> Fiscal-year-versioned (ships 2081/82, 2082/83, 2083/84; default pinned to 2081/82). TypeScript-first. Zero deps. ESM + CJS.
 
 ## TL;DR
 
@@ -21,13 +21,13 @@
 
 ## Mental model (8 rules)
 
-1. **Default fiscal year is 2081/82** (`DEFAULT_FISCAL_YEAR`). Override per call: `{ fiscalYear: "2081/82" }`.
+1. **Default fiscal year is pinned to `"2081/82"`** (`DEFAULT_FISCAL_YEAR`). It never moves under you, so an upgrade cannot silently change a computed tax amount. Opt in to a newer FY per call: `{ fiscalYear: "2083/84" }`. `getSupportedFiscalYears()` → `["2081/82", "2082/83", "2083/84"]`; `getRates(fy)` throws a `RangeError` for any other FY (no silent fallback).
 2. **Rate data is immutable per FY**. Each FY lives in `src/data/fy-XXXX.ts` and is registered in `RATES_BY_FY`. Never mutate historical rates.
 3. **Single vs couple** slabs differ. SSF members skip the 1% SST slab.
 4. **All amounts are NPR rupees** (`number`). Half-up rounding to paisa precision.
 5. **Salary TDS uses slabs** — `calculateTDS` rejects `"salary"`. Use `calculateSalaryTDS` or `calculatePayroll`.
 6. **VAT is on service amount; TDS is on service amount.** TDS is **NOT** on the VAT (per IRD).
-7. **Profile flags** widen exemptions or apply rebates: `isSSFMember`, `isDisabled`, `isPensioner`, `isWomanRebate`, `residency`, `remoteArea`.
+7. **Profile flags** add deductions or apply rebates: `isSSFMember` (1% SST exempt), `isDisabled` (deduction of 50% of the first slab), `isPensioner` (deduction of 25% of the first slab, or the actual `pensionIncome` if lower), `isWomanRebate` (10% rebate), `residency` (non-resident = flat 25%), `remoteArea`.
 8. **Errors throw** (`RangeError` for non-finite/negative inputs, `TypeError` for unknown TDS categories).
 
 ## Type signatures (verbatim)
@@ -45,6 +45,8 @@ interface TaxProfile {
   isDisabled?: boolean;
   isWomanRebate?: boolean;
   isPensioner?: boolean;
+  /** Actual pension income — the pension deduction is the lower of this and 25% of the first slab. */
+  pensionIncome?: number;
   remoteArea?: "A" | "B" | "C" | "D" | "E";
   residency?: "resident" | "non-resident";
 }
@@ -86,7 +88,7 @@ function calculateSalaryTDS(opts: SalaryTdsOptions): SalaryTdsResult;
 function getTDSRate(type: TdsCategory, fiscalYear?: FiscalYear): number;
 function totalDeductions(d: SalaryDeductions, fiscalYear?: FiscalYear, isSSFMember?: boolean, taxableForDonation?: number): number;
 
-interface VatOptions { inclusive?: boolean; fiscalYear?: FiscalYear; rate?: number; }
+interface VatOptions { inclusive?: boolean; fiscalYear?: FiscalYear; rate?: number; reduced?: boolean; }
 function calculateVAT(amount: number, options?: VatOptions): VatResult;
 function extractVAT(totalInclusive: number, fiscalYear?: FiscalYear): number;
 function addVAT(base: number, fiscalYear?: FiscalYear): number;
@@ -140,10 +142,15 @@ function getRates(fiscalYear?: FiscalYear): RatesSnapshot;
 function getSupportedFiscalYears(): FiscalYear[];
 const RATES_BY_FY: ReadonlyMap<FiscalYear, RatesSnapshot>;
 const RATES_FY_2081_82: RatesSnapshot;
-const DEFAULT_FISCAL_YEAR: FiscalYear;
+const RATES_FY_2082_83: RatesSnapshot;
+const RATES_FY_2083_84: RatesSnapshot;
+const DEFAULT_FISCAL_YEAR: FiscalYear;   // "2081/82" — pinned
 ```
 
-## FY 2081/82 rate snapshot
+## FY rate snapshots
+
+Three fiscal years ship: **`"2081/82"` (default), `"2082/83"`, `"2083/84"`**. Rates below are the
+**FY 2081/82** snapshot; later changes are listed underneath.
 
 ### Income tax slabs (annual, NPR)
 
@@ -155,6 +162,31 @@ const DEFAULT_FISCAL_YEAR: FiscalYear;
 | 4 | 1,000,001–2,000,000 | 1,100,001–2,000,000 | 30% |
 | 5 | 2,000,001–5,000,000 | 2,000,001–5,000,000 | 36% |
 | 6 | > 5,000,000 | > 5,000,000 | 39% |
+
+### FY 2082/83
+
+Identical to FY 2081/82, except deposit-interest TDS (`interest-bank-individual`) 5% → 6%.
+
+### FY 2083/84
+
+The couple ladder was **deleted** — single and couple share one table.
+
+| # | Single & Couple | Rate |
+|---|---|---|
+| 1 (SST) | 0–1,000,000 | 1% (0% if SSF member) |
+| 2 | 1,000,001–1,500,000 | 10% |
+| 3 | 1,500,001–2,500,000 | 20% |
+| 4 | 2,500,001–4,000,000 | 27% |
+| 5 | > 4,000,000 | 29% |
+
+Also: deposit-interest TDS 6%; exam-fee TDS 5%; consumer-committee withholding removed (0%);
+`insurance-agent` TDS 20%; donation cap Rs 3,00,000; 5% VAT tier; listed-share CGT for an
+individual 3.75% (>365 days) / 5% (≤365 days); land CGT 7.5% (>5 years) / 10% (≤5 years).
+
+> ⚠️ The Finance Act 2083 set listed-share CGT at 7.5% / 10%; a gazette notice dated
+> **22 Sep 2026** superseded that with **3.75% / 5%**, which is what this package ships.
+> Override explicitly if your filing position follows the original Act:
+> `calculateCapitalGains({ …, capitalGains: { "shares-listed-individual-short": 0.10, "shares-listed-individual-long": 0.075 } })`.
 
 ### TDS rates
 
@@ -168,9 +200,12 @@ const DEFAULT_FISCAL_YEAR: FiscalYear;
 | `aircraft-lease` | 10% |
 
 ### VAT
-- Rate: 13%
+- Rate: 13% (standard, every shipped FY)
 - Goods threshold: 50,00,000
 - Services threshold: 30,00,000
+- FY 2083/84 adds a **5% reduced tier** (ride-sharing platform collections, electricity sold to
+  final consumers): `calculateVAT(1000, { fiscalYear: "2083/84", reduced: true })` →
+  `{ base: 1000, vat: 50, total: 1050 }`; `getVATRate("2083/84", "reduced")` → `0.05`.
 
 ### Capital gains
 
@@ -204,10 +239,10 @@ const DEFAULT_FISCAL_YEAR: FiscalYear;
 - 10% employee + 10% employer (default)
 
 ### Deduction caps
-- Retirement: Rs 3,00,000 (non-SSF) / Rs 5,00,000 (SSF members)
+- Retirement: Rs 5,00,000 for **all** approved retirement funds (SSF, CIT, PF, pension) — from FY 2081/82
 - Life insurance: Rs 40,000
 - Health insurance: Rs 20,000
-- Donation: lower of 5% taxable income or Rs 1,00,000
+- Donation: lower of 5% of taxable income before the donation, or Rs 1,00,000 (Rs 3,00,000 in FY 2083/84)
 
 ## Common patterns
 
@@ -215,7 +250,7 @@ const DEFAULT_FISCAL_YEAR: FiscalYear;
 
 ```ts
 calculateIncomeTax({ income: 1_000_000, status: "single" }).tax;   // 85000
-calculateIncomeTax({ income: 1_000_000, status: "couple" }).tax;   // 80000
+calculateIncomeTax({ income: 1_000_000, status: "couple" }).tax;   // 66000
 calculateIncomeTax({ income: 1_000_000, profile: { isSSFMember: true } }).tax;  // 80000
 ```
 
@@ -223,7 +258,7 @@ calculateIncomeTax({ income: 1_000_000, profile: { isSSFMember: true } }).tax;  
 
 ```ts
 const annual = 1_200_000;
-calculateSalaryTDS({ annualIncome: annual }).monthlyTds;   // ≈ 11,250
+calculateSalaryTDS({ annualIncome: annual }).monthlyTds;   // 12083.33
 
 // With a deductions block — auto-capped via totalDeductions:
 calculateSalaryTDS({
@@ -287,7 +322,7 @@ calculatePayroll({
 | Don't | Do |
 |---|---|
 | `calculateTDS({ amount, type: "salary" })` | `calculateSalaryTDS({ annualIncome })` |
-| Mutate `RATES_FY_2081_82` to update rates | Add a new file `fy-2082-83.ts`, register in `RATES_BY_FY` |
+| Mutate `RATES_FY_2081_82` to update rates | Add a new file `fy-<year>.ts` and register it in `RATES_BY_FY` — published rates are immutable |
 | Pass historical FY without verifying | Open the file first; if absent, add it |
 | Apply TDS to (service + VAT) | TDS is on service amount only |
 | `calculateCapitalGains({ asset: "shares" })` | Use `"shares-listed"` or `"shares-unlisted"` |
@@ -312,7 +347,7 @@ import {
   calculatePayroll, calculateBill,
   // Rates registry
   getRates, getSupportedFiscalYears,
-  RATES_BY_FY, RATES_FY_2081_82, DEFAULT_FISCAL_YEAR,
+  RATES_BY_FY, RATES_FY_2081_82, RATES_FY_2082_83, RATES_FY_2083_84, DEFAULT_FISCAL_YEAR,
 } from "nepali-tax-pro-max";
 
 // Types
@@ -330,11 +365,14 @@ import type {
 ## Maintenance / annual updates
 
 When IRD publishes new rates (Jestha 15 budget speech):
-1. Copy `src/data/fy-2081-82.ts` → `src/data/fy-NEW.ts`
+1. Copy `src/data/fy-2083-84.ts` → `src/data/fy-NEW.ts`
 2. Update slabs/rates per Finance Act
-3. Add to `RATES_BY_FY` and bump `DEFAULT_FISCAL_YEAR`
-4. Add regression test for previous FY
+3. Add to `RATES_BY_FY` and re-export the snapshot from `src/data/index.ts` and `src/index.ts`
+4. Add regression tests for the new FY **and** a guard that `DEFAULT_FISCAL_YEAR` has not drifted
 5. Bump minor version
+
+`DEFAULT_FISCAL_YEAR` stays pinned at `"2081/82"` unless a **major** release is intended — moving
+it changes every default-computed tax amount for consumers who never asked for a newer FY.
 
 Authoritative sources: ird.gov.np, mof.gov.np, ssf.gov.np, ican.org.np, nepallawcommission.gov.np. Cross-check against PwC / KPMG / Deloitte annual Nepal tax cards.
 

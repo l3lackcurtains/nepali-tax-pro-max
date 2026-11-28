@@ -9,8 +9,13 @@
  *   4. Cap deductions per FY rules
  *   5. Apply slabs to taxable income
  *   6. Apply rebates (women, etc.)
- *   7. Annual net = gross − SSF/PF employee − tax
- *   8. Monthly net = annual net / 12
+ *   7. Annual net = gross − withheld employee deductions − tax
+ *   8. Monthly net = annual net / months
+ *
+ * `annualWithheld` is the total actually taken out of the employee's salary
+ * (uncapped), so `annualGross - annualWithheld - annualTax === annualNet`
+ * always holds. `annualDeductions` is the smaller, tax-deductible (capped)
+ * amount that was used to arrive at `taxableIncome`.
  *
  * @example
  * calculatePayroll({
@@ -25,14 +30,14 @@
 import { calculateSSF, calculatePF } from "./contributions.js";
 import { getRates } from "./data/index.js";
 import { calculateIncomeTax } from "./income-tax.js";
-import { totalDeductions } from "./tds.js";
+import { donationCapBase, totalDeductions } from "./tds.js";
 import type {
   FiscalYear,
   PayrollResult,
   SalaryDeductions,
   TaxProfile,
 } from "./types.js";
-import { ensureNonNegative, r2 } from "./util.js";
+import { ensureIntegerAtLeast, ensureNonNegative, r2 } from "./util.js";
 
 /** Options for `calculatePayroll`. */
 export interface PayrollOptions {
@@ -66,8 +71,7 @@ export interface PayrollOptions {
  *  - Annual gross includes festival bonus.
  *  - Retirement scheme contribution counts as a deduction per `deductionCaps`.
  *  - SSF members are exempt from the 1% SST (handled in income-tax module).
- */
-export function calculatePayroll(options: PayrollOptions): PayrollResult {
+ */export function calculatePayroll(options: PayrollOptions): PayrollResult {
   const {
     monthlyBasic,
     monthlyAllowances = 0,
@@ -83,6 +87,7 @@ export function calculatePayroll(options: PayrollOptions): PayrollResult {
 
   ensureNonNegative(monthlyBasic, "calculatePayroll");
   ensureNonNegative(monthlyAllowances, "calculatePayroll");
+  ensureIntegerAtLeast(months, 1, "calculatePayroll.months");
 
   const rates = getRates(fiscalYear);
   const notes: string[] = [];
@@ -99,7 +104,6 @@ export function calculatePayroll(options: PayrollOptions): PayrollResult {
   // 2. Compute retirement scheme.
   const scheme = retirementScheme ?? (profile.isSSFMember ? "ssf" : "pf");
   let employeeRetirement = 0;
-  let employerRetirement = 0;
   let ssfEmployee = 0;
   let ssfEmployer = 0;
   let pfEmployee = 0;
@@ -110,7 +114,6 @@ export function calculatePayroll(options: PayrollOptions): PayrollResult {
     ssfEmployee = ssf.employee;
     ssfEmployer = ssf.employer;
     employeeRetirement = ssfEmployee;
-    employerRetirement = ssfEmployer;
     notes.push("Retirement scheme: SSF (11% employee + 20% employer)");
   } else if (scheme === "pf") {
     const pf = calculatePF(annualBasic, {
@@ -121,24 +124,31 @@ export function calculatePayroll(options: PayrollOptions): PayrollResult {
     pfEmployee = pf.employee;
     pfEmployer = pf.employer;
     employeeRetirement = pfEmployee;
-    employerRetirement = pfEmployer;
     notes.push("Retirement scheme: PF (10% + 10%)");
   }
 
-  // 3. Sum deductions (capped).
+  // 3. Sum deductions (capped for tax purposes).
   // Add the employee retirement contribution as a deduction (counts toward
   // retirement cap), in addition to whatever the user passed in `deductions.retirement`.
   const totalRetirement = employeeRetirement + (deductions.retirement ?? 0);
+  const lifeInsurance = deductions.lifeInsurance ?? 0;
+  const healthInsurance = deductions.healthInsurance ?? 0;
+  const donation = deductions.donation ?? 0;
   const cappedDeductions = totalDeductions(
     {
       retirement: totalRetirement,
-      lifeInsurance: deductions.lifeInsurance ?? 0,
-      healthInsurance: deductions.healthInsurance ?? 0,
-      donation: deductions.donation ?? 0,
+      lifeInsurance,
+      healthInsurance,
+      donation,
     },
     fiscalYear,
     profile.isSSFMember ?? false,
-    annualGross,
+    donationCapBase(
+      annualGross,
+      { retirement: totalRetirement, lifeInsurance, healthInsurance },
+      fiscalYear,
+      profile.isSSFMember ?? false,
+    ),
   );
 
   // 4. Apply slabs.
@@ -151,14 +161,25 @@ export function calculatePayroll(options: PayrollOptions): PayrollResult {
   });
   notes.push(...taxResult.notes);
 
-  // 5. Net = gross − employee retirement − tax. (Employer portion is not paid out to employee.)
-  const annualNet = r2(annualGross - employeeRetirement - taxResult.tax);
+  // 5. Net = gross − employee deductions withheld − tax.
+  // (Employer contribution is not paid out to the employee.) Deductions that
+  // exceed their tax-deductibility caps are still withheld from the salary,
+  // so the withheld total can be larger than `cappedDeductions`.
+  const annualWithheld = r2(
+    employeeRetirement +
+      (deductions.retirement ?? 0) +
+      lifeInsurance +
+      healthInsurance +
+      donation,
+  );
+  const annualNet = r2(annualGross - annualWithheld - taxResult.tax);
   const monthlyNet = r2(annualNet / months);
 
   return {
     fiscalYear: rates.fiscalYear,
     annualGross: r2(annualGross),
     annualDeductions: cappedDeductions,
+    annualWithheld,
     taxableIncome: taxResult.taxableIncome,
     annualTax: taxResult.tax,
     monthlyTds: r2(taxResult.tax / months),

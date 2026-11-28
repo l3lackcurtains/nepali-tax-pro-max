@@ -31,17 +31,16 @@ export function ensureNonNegative(n: number, fnName: string): number {
   return n;
 }
 
-/** Ensure a value is a finite number. */
-export function ensureFinite(n: number, fnName: string): number {
+/** Ensure a value is a finite integer greater than or equal to `min`. */
+export function ensureIntegerAtLeast(n: number, min: number, fnName: string): number {
   if (typeof n !== "number" || !Number.isFinite(n)) {
     throw new RangeError(`${fnName}: expected a finite number, got ${n}`);
   }
-  return n;
-}
-
-/** Clamp `n` to `[min, max]`. */
-export function clamp(n: number, min: number, max: number): number {
-  if (n < min) return min;
-  if (n > max) return max;
+  if (!Number.isInteger(n)) {
+    throw new RangeError(`${fnName}: expected an integer, got ${n}`);
+  }
+  if (n < min) {
+    throw new RangeError(`${fnName}: expected an integer >= ${min}, got ${n}`);
+  }
   return n;
 }

@@ -30,6 +30,20 @@ const REMOTE_AREA_DEDUCTIONS: Record<NonNullable<TaxProfile["remoteArea"]>, numb
   E: 10_000,
 };
 
+/**
+ * Disability exemption (Income Tax Act 2058 s.22): an *additional deduction*
+ * equal to 50% of the amount prescribed under the first tax band (or the
+ * person's actual income, whichever is lower).
+ */
+const DISABLED_EXEMPTION_RATE = 0.5;
+
+/**
+ * Pension exemption (Income Tax Act 2058 s.22): a deduction equal to the lower
+ * of 25% of the amount prescribed under the first tax band and the actual
+ * pension income.
+ */
+const PENSION_EXEMPTION_RATE = 0.25;
+
 /** Pure function: apply a slab table to a taxable income amount. */
 export function applySlabs(taxableIncome: number, slabs: SlabSet): {
   tax: number;
@@ -43,21 +57,30 @@ export function applySlabs(taxableIncome: number, slabs: SlabSet): {
     if (remaining <= 0) break;
     const span = slab.to - slab.from;
     const inBracket = Math.min(remaining, span);
+    if (inBracket < 0) {
+      throw new RangeError(
+        `applySlabs: slab ${slab.from}-${slab.to} is not a valid (positive-width) band`,
+      );
+    }
     const slabTax = inBracket * slab.rate;
     perBracket.push({ bracket: slab, amountInBracket: r2(inBracket), tax: r2(slabTax) });
     tax += slabTax;
     remaining -= inBracket;
   }
+  if (remaining > 0) {
+    throw new RangeError(
+      `applySlabs: slab table does not cover the full taxable income (${remaining} left over)`,
+    );
+  }
   return { tax: r2(tax), perBracket };
 }
 
-/** Compute the basic exemption threshold given a profile & FY. */
-function thresholdFor(slabs: SlabSet, profile: TaxProfile): number {
-  // First slab end is the basic threshold.
-  let base = slabs[0]?.to ?? 0;
-  if (profile.isDisabled) base += 0.5 * base;
-  if (profile.isPensioner) base += 0.25 * base;
-  return base;
+/**
+ * The basic exemption for a filing status = the amount prescribed under the
+ * first tax band (the `to` of the first slab).
+ */
+function basicExemption(slabs: SlabSet): number {
+  return slabs[0]?.to ?? 0;
 }
 
 /** Income tax options. */
@@ -81,6 +104,9 @@ export interface IncomeTaxOptions {
  * payroll-style breakdown including SSF/PF/insurance deductions, use
  * `calculatePayroll` instead.
  *
+ * Section 22 allowances (`isDisabled`, `isPensioner`, `remoteArea`) are
+ * deducted from total income before the slabs are applied.
+ *
  * @example
  * calculateIncomeTax({ income: 800_000, status: "single" }).tax;
  * // 5000  + 20000 + 20000 = 45000
@@ -97,7 +123,7 @@ export function calculateIncomeTax(options: IncomeTaxOptions): IncomeTaxResult {
   ensureNonNegative(deductions, "calculateIncomeTax");
 
   const rates = getRates(fiscalYear);
-  const fullProfile: TaxProfile = { status, ...profile };
+  const fullProfile: TaxProfile = { ...profile, status };
   const notes: string[] = [];
 
   // Non-resident — flat rate.
@@ -123,24 +149,35 @@ export function calculateIncomeTax(options: IncomeTaxOptions): IncomeTaxResult {
     notes.push("SSF member: 1% SST exempt");
   }
 
-  // Apply remote-area deduction.
+  // Section 22 allowances are *deductions from total income* — they are not
+  // modelled as widened tax bands.
+  const exemption = basicExemption(slabs);
   let extraDeduction = 0;
+
   if (fullProfile.remoteArea) {
-    extraDeduction = REMOTE_AREA_DEDUCTIONS[fullProfile.remoteArea];
-    notes.push(`Remote area ${fullProfile.remoteArea}: -Rs ${extraDeduction.toLocaleString()}`);
+    const remote = REMOTE_AREA_DEDUCTIONS[fullProfile.remoteArea];
+    extraDeduction += remote;
+    notes.push(`Remote area ${fullProfile.remoteArea}: -Rs ${remote.toLocaleString()}`);
   }
 
-  // Disabled / pensioner widen the basic exemption.
-  const widenedThreshold = thresholdFor(slabs, fullProfile);
-  if (fullProfile.isDisabled) notes.push(`Disabled exemption: threshold widened to Rs ${widenedThreshold.toLocaleString()}`);
-  if (fullProfile.isPensioner) notes.push(`Pensioner exemption: threshold widened to Rs ${widenedThreshold.toLocaleString()}`);
+  if (fullProfile.isDisabled) {
+    const disabled = Math.min(DISABLED_EXEMPTION_RATE * exemption, income);
+    extraDeduction += disabled;
+    notes.push(`Disabled exemption: -Rs ${disabled.toLocaleString()}`);
+  }
 
-  const adjustedSlabs = (fullProfile.isDisabled || fullProfile.isPensioner)
-    ? widenSlabs(slabs, widenedThreshold)
-    : slabs;
+  if (fullProfile.isPensioner) {
+    const pensionCap = PENSION_EXEMPTION_RATE * exemption;
+    const pension =
+      fullProfile.pensionIncome !== undefined
+        ? Math.min(pensionCap, fullProfile.pensionIncome)
+        : pensionCap;
+    extraDeduction += pension;
+    notes.push(`Pension exemption: -Rs ${pension.toLocaleString()}`);
+  }
 
   const taxable = Math.max(0, income - deductions - extraDeduction);
-  const { tax: rawTax, perBracket } = applySlabs(taxable, adjustedSlabs);
+  const { tax: rawTax, perBracket } = applySlabs(taxable, slabs);
 
   // Women rebate: 10% off the computed tax (employment income, single only).
   let tax = rawTax;
@@ -160,26 +197,6 @@ export function calculateIncomeTax(options: IncomeTaxOptions): IncomeTaxResult {
   };
 }
 
-/** Internal: shift the basic exemption to a wider threshold. */
-function widenSlabs(slabs: SlabSet, newFirstTo: number): SlabSet {
-  const original = slabs[0];
-  if (!original) return slabs;
-  if (newFirstTo <= original.to) return slabs;
-  const widened: TaxSlab[] = [{ ...original, to: newFirstTo }];
-  for (let i = 1; i < slabs.length; i++) {
-    const s = slabs[i]!;
-    if (s.from < newFirstTo) {
-      if (s.to > newFirstTo) {
-        widened.push({ ...s, from: newFirstTo });
-      }
-      // else fully absorbed — drop
-    } else {
-      widened.push(s);
-    }
-  }
-  return widened;
-}
-
 /** Quick helper: get the slab table for a status & FY. */
 export function getSlabs(
   status: TaxProfile["status"] = "single",
@@ -189,26 +206,40 @@ export function getSlabs(
   return status === "couple" ? rates.slabsCouple : rates.slabsSingle;
 }
 
-/** Effective tax rate (= tax / income) for a given income. */
+/**
+ * Effective tax rate (= tax / income) for a given income.
+ *
+ * @example
+ * getEffectiveRate(1_000_000);   // 0.085
+ */
 export function getEffectiveRate(
   income: number,
   status: TaxProfile["status"] = "single",
   fiscalYear?: FiscalYear,
 ): number {
-  if (income <= 0) return 0;
+  ensureNonNegative(income, "getEffectiveRate");
+  if (income === 0) return 0;
   const result = calculateIncomeTax({ income, status, fiscalYear });
   return result.effectiveRate;
 }
 
-/** Marginal rate at a given income level. */
+/**
+ * Marginal rate at a given income level — the rate of the tax bracket
+ * containing this income. At an exact slab boundary the lower band's rate is
+ * returned (the slab comparison is inclusive of its upper bound).
+ *
+ * @example
+ * getMarginalRate(900_000);   // 0.2
+ */
 export function getMarginalRate(
   income: number,
   status: TaxProfile["status"] = "single",
   fiscalYear?: FiscalYear,
 ): number {
+  ensureNonNegative(income, "getMarginalRate");
   const slabs = getSlabs(status, fiscalYear);
   for (const s of slabs) {
-    if (income > s.from && income <= s.to) return s.rate;
+    if (income >= s.from && income <= s.to) return s.rate;
   }
   // Above all brackets — return top rate.
   return slabs[slabs.length - 1]?.rate ?? 0;

@@ -13,6 +13,7 @@ import { getRates } from "./data/index.js";
 import { calculateIncomeTax } from "./income-tax.js";
 import type {
   FiscalYear,
+  RatesSnapshot,
   SalaryDeductions,
   TaxProfile,
   TdsCategory,
@@ -70,6 +71,11 @@ export function calculateTDS(options: TdsOptions): TdsResult {
 /** Get the TDS rate for a category at a given FY. */
 export function getTDSRate(type: TdsCategory, fiscalYear?: FiscalYear): number {
   const rates = getRates(fiscalYear);
+  if (type === "salary") {
+    throw new TypeError(
+      "getTDSRate: salary uses slab-based withholding; use calculateSalaryTDS instead",
+    );
+  }
   const rate = rates.tds[type];
   if (rate === undefined) {
     throw new TypeError(`getTDSRate: unknown TDS category "${type}"`);
@@ -118,7 +124,12 @@ export function calculateSalaryTDS(options: SalaryTdsOptions): SalaryTdsResult {
           options.deductions,
           options.fiscalYear,
           options.profile?.isSSFMember ?? false,
-          Math.max(0, options.annualIncome),
+          donationCapBase(
+            Math.max(0, options.annualIncome),
+            options.deductions,
+            options.fiscalYear,
+            options.profile?.isSSFMember ?? false,
+          ),
         );
   const result = calculateIncomeTax({
     income: options.annualIncome,
@@ -134,7 +145,42 @@ export function calculateSalaryTDS(options: SalaryTdsOptions): SalaryTdsResult {
   };
 }
 
-/** Convenience: compute total deductions from a `SalaryDeductions` block. */
+/**
+ * Taxable income available for the donation cap.
+ *
+ * The donation deduction is capped at the lower of the absolute cap and 5% of
+ * the *taxable income before the donation* — i.e. income less the other
+ * allowable deductions (retirement, life insurance, health insurance).
+ */
+export function donationCapBase(
+  income: number,
+  d: SalaryDeductions,
+  fiscalYear?: FiscalYear,
+  isSSFMember = false,
+): number {
+  const other = totalDeductions(
+    {
+      retirement: d.retirement ?? 0,
+      lifeInsurance: d.lifeInsurance ?? 0,
+      healthInsurance: d.healthInsurance ?? 0,
+    },
+    fiscalYear,
+    isSSFMember,
+  );
+  return Math.max(0, income - other);
+}
+
+/**
+ * Convenience: compute total deductions from a `SalaryDeductions` block.
+ *
+ * Every amount is capped per the FY rules (`deductionCaps`). The donation is
+ * additionally capped at 5% of `taxableIncomeBeforeDonation` — pass the
+ * taxable income *before* the donation deduction (i.e. income less the other
+ * deductions); omit it to apply only the absolute donation cap.
+ *
+ * @example
+ * totalDeductions({ lifeInsurance: 100_000 });   // 40000 (capped)
+ */
 export function totalDeductions(
   d: SalaryDeductions,
   fiscalYear?: FiscalYear,
@@ -144,19 +190,33 @@ export function totalDeductions(
   const rates = getRates(fiscalYear);
   const caps = rates.deductionCaps;
 
-  const retCap = isSSFMember ? caps.retirementSsf : caps.retirement;
-  const retirement = Math.min(d.retirement ?? 0, retCap);
-  const lifeInsurance = Math.min(d.lifeInsurance ?? 0, caps.lifeInsurance);
-  const healthInsurance = Math.min(d.healthInsurance ?? 0, caps.healthInsurance);
+  const retirement = Math.min(
+    ensureNonNegative(d.retirement ?? 0, "totalDeductions.retirement"),
+    retCap(rates, isSSFMember),
+  );
+  const lifeInsurance = Math.min(
+    ensureNonNegative(d.lifeInsurance ?? 0, "totalDeductions.lifeInsurance"),
+    caps.lifeInsurance,
+  );
+  const healthInsurance = Math.min(
+    ensureNonNegative(d.healthInsurance ?? 0, "totalDeductions.healthInsurance"),
+    caps.healthInsurance,
+  );
 
+  const donationAmount = ensureNonNegative(d.donation ?? 0, "totalDeductions.donation");
   let donation = 0;
-  if (d.donation && d.donation > 0) {
+  if (donationAmount > 0) {
     let cap = caps.donation;
     if (taxableIncomeBeforeDonation !== undefined) {
       cap = Math.min(cap, caps.donationPercentOfTaxableIncome * taxableIncomeBeforeDonation);
     }
-    donation = Math.min(d.donation, cap);
+    donation = Math.min(donationAmount, cap);
   }
 
   return r2(retirement + lifeInsurance + healthInsurance + donation);
+}
+
+/** Retirement-contribution cap: SSF members and others (FY-dependent). */
+function retCap(rates: RatesSnapshot, isSSFMember: boolean): number {
+  return isSSFMember ? rates.deductionCaps.retirementSsf : rates.deductionCaps.retirement;
 }

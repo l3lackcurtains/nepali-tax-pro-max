@@ -2,7 +2,12 @@
  * `nepali-tax-pro-max` — Nepal IRD tax calculator suite.
  *
  * Covers income tax, TDS, VAT, capital gains, SSF, PF, CIT, payroll, and
- * corporate tax. Fiscal-year-aware (default 2081/82). Zero deps. ESM + CJS.
+ * corporate tax. Fiscal-year-aware — FY 2081/82, FY 2082/83 and FY 2083/84
+ * ship with the package. Zero deps. ESM + CJS.
+ *
+ * The default fiscal year is pinned to `"2081/82"` so that adding a new
+ * fiscal year never silently changes an existing computed amount — pass
+ * `fiscalYear: "2083/84"` (or `fy`) explicitly to use the newer tables.
  *
  * @packageDocumentation
  *
@@ -11,6 +16,13 @@
  * import { calculateIncomeTax } from "nepali-tax-pro-max";
  * calculateIncomeTax({ income: 1_000_000, status: "single" });
  * // { tax: 85000, effectiveRate: 0.085, ... }
+ * ```
+ *
+ * @example A specific fiscal year
+ * ```ts
+ * import { calculateIncomeTax } from "nepali-tax-pro-max";
+ * calculateIncomeTax({ income: 1_000_000, fiscalYear: "2083/84" });
+ * // { fiscalYear: "2083/84", tax: 10000, ... }
  * ```
  *
  * @example Payroll
@@ -40,6 +52,8 @@ export {
   DEFAULT_FISCAL_YEAR,
   RATES_BY_FY,
   RATES_FY_2081_82,
+  RATES_FY_2082_83,
+  RATES_FY_2083_84,
   getRates,
   getSupportedFiscalYears,
 } from "./data/index.js";

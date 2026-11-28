@@ -86,6 +86,8 @@ export function calculatePF(
   const rates = getRates(options.fiscalYear);
   const empRate = options.employeeRate ?? rates.pf.employee;
   const erRate = options.employerRate ?? rates.pf.employer;
+  ensureRate(empRate, "calculatePF.employeeRate");
+  ensureRate(erRate, "calculatePF.employerRate");
   return {
     basicSalary: r2(basicSalary),
     employee: r2(basicSalary * empRate),
@@ -93,6 +95,13 @@ export function calculatePF(
     total: r2(basicSalary * (empRate + erRate)),
     fiscalYear: rates.fiscalYear,
   };
+}
+
+/** Ensure a contribution rate is a finite fraction between 0 and 1. */
+function ensureRate(rate: number, fnName: string): void {
+  if (typeof rate !== "number" || !Number.isFinite(rate) || rate < 0 || rate > 1) {
+    throw new RangeError(`${fnName}: expected a finite fraction between 0 and 1, got ${rate}`);
+  }
 }
 
 /** CIT contribution capped at the retirement deduction limit. */

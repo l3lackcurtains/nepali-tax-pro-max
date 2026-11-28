@@ -97,14 +97,48 @@ describe("women rebate", () => {
 });
 
 describe("disabled", () => {
-  it("widens basic exemption by 50%", () => {
+  it("deducts 50% of the basic exemption from income", () => {
     const r = calculateIncomeTax({
       income: 700_000,
       profile: { isDisabled: true },
     });
-    // First slab is now 0-750k at 1%
-    // 700k all in first slab = 7000
-    expect(r.tax).toBe(7_000);
+    // s.22: additional deduction of 50% of the first tax band (250,000).
+    // Taxable = 700,000 - 250,000 = 450,000 → 450,000 × 1% = 4,500
+    expect(r.taxableIncome).toBe(450_000);
+    expect(r.tax).toBe(4_500);
+  });
+
+  it("deduction cannot exceed the actual income", () => {
+    const r = calculateIncomeTax({
+      income: 100_000,
+      profile: { isDisabled: true },
+    });
+    // 100,000 - min(250,000, 100,000) = 0 → no tax
+    expect(r.taxableIncome).toBe(0);
+    expect(r.tax).toBe(0);
+  });
+});
+
+describe("pensioner", () => {
+  it("deducts 25% of the basic exemption from income", () => {
+    const r = calculateIncomeTax({
+      income: 700_000,
+      profile: { isPensioner: true },
+    });
+    // s.22: lower of 25% of the first tax band (125,000) and the pension income.
+    // Taxable = 700,000 - 125,000 = 575,000 → 500,000 @1% + 75,000 @10%
+    expect(r.taxableIncome).toBe(575_000);
+    expect(r.tax).toBe(12_500);
+  });
+
+  it("is capped by the actual pension income", () => {
+    const r = calculateIncomeTax({
+      income: 700_000,
+      profile: { isPensioner: true, pensionIncome: 50_000 },
+    });
+    // Taxable = 700,000 - 50,000 = 650,000 → 500,000 @1% + 150,000 @10%
+    expect(r.taxableIncome).toBe(650_000);
+    expect(r.tax).toBe(20_000);
   });
 });
 
